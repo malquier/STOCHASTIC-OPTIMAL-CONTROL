@@ -184,7 +184,7 @@ def feedback_from_value(U, m_grid, z_grid, p: Params):
 
 
 def main():
-    p = Params(theta=1.0, b=1.0, C=1.0, T=1.0, m0=1.0, z0=1.0)
+    p = Params(theta=0.25, b=0.5, C=1.0, T=1.0, m0=1.0, z0=1.0)
 
     """ Analytics parameters + values """
 
@@ -198,15 +198,15 @@ def main():
 
     """ HJB solver """
 
-    m_min, m_max = -3.0, 3.0
-    N_m = 100
-    z_min, z_max = 0, 2.0
-    N_z = 20
+    m_min, m_max = -1.0, 1.0
+    N_m = 21
+    z_min, z_max = 0, 1.0
+    N_z = 11
     m_grid = np.linspace(m_min, m_max, N_m)
     z_grid = np.linspace(z_min, z_max, N_z)
     t0 = time.time()
 
-    t_hjb, U_hjb = solve_hjb(p, m_grid, z_grid, n_t=400, method="foc", store_every=4)
+    t_hjb, U_hjb = solve_hjb(p, m_grid, z_grid, n_t=80, method="foc", store_every=1)
     print(f"\n[HJB foc ] solved in {time.time() - t0:.1f}s")
 
     """ Comparaison between HJB solver and true value """
@@ -237,25 +237,51 @@ def main():
 
     """ Plotting the results """
 
+    view = dict(elev=30, azim=-127.5)
     fig = plt.figure(figsize=(15, 4.2))
 
     ax = fig.add_subplot(1, 3, 1, projection="3d")
-    ax.plot_surface(Z, M, U_hjb[0], cmap="viridis")
-    ax.set(xlabel="z", ylabel="m", zlabel="U", title="HJB value at t = 0")
+    ax.plot_surface(M, Z, U_hjb[0], cmap="viridis", edgecolor="k", lw=0.3)
+    ax.set(
+        xlabel="m",
+        ylabel="z",
+        zlabel="U",
+        title="HJB value at t = 0",
+        xticks=[-1, 0, 1],
+        yticks=[0, 0.5, 1],
+        zlim=(0, 3),
+    )
+    ax.view_init(**view)
 
     ax = fig.add_subplot(1, 3, 2, projection="3d")
     iz = np.argmin(np.abs(z_grid - 1.0))
     TT, MM = np.meshgrid(t_hjb, m_grid, indexing="ij")
-    ax.plot_surface(TT, MM, U_hjb[:, :, iz], cmap="viridis")
-    ax.set(xlabel="t", ylabel="m", zlabel="U", title="slice z = 1")
+    ax.plot_surface(TT, MM, U_hjb[:, :, iz], cmap="viridis", edgecolor="k", lw=0.1)
+    ax.set(
+        xlabel="t",
+        ylabel="m",
+        zlabel="U",
+        title="slice z = 1",
+        xticks=[0, 0.5, 1],
+        yticks=[-1, 0, 1],
+        zlim=(1, 2.5),
+    )
+    ax.view_init(**view)
 
     ax = fig.add_subplot(1, 3, 3, projection="3d")
     im = np.argmin(np.abs(m_grid - 1.0))
     TT, ZZ = np.meshgrid(t_hjb, z_grid, indexing="ij")
-    ax.plot_surface(TT, ZZ, U_hjb[:, im, :], cmap="viridis")
-    ax.set(xlabel="t", ylabel="z", zlabel="U", title="slice m = 1")
-    fig.tight_layout()
-    fig.savefig("value_function_no_obs.png", dpi=130)
+    ax.plot_surface(TT, ZZ, U_hjb[:, im, :], cmap="viridis", edgecolor="k", lw=0.1)
+    ax.set(
+        xlabel="t",
+        ylabel="z",
+        zlabel="U",
+        title="slice m =1",
+        xticks=[0, 0.5, 1],
+        yticks=[0, 0.5, 1],
+        zlim=(1, 2.5),
+    )
+    ax.view_init(**view)
 
     plt.show()
     return ()
