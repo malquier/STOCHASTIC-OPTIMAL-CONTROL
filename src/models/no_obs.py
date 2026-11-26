@@ -4,49 +4,7 @@ from dataclasses import dataclass
 from scipy.interpolate import RectBivariateSpline
 from scipy.integrate import solve_ivp
 import time
-
-"""
-
-Problem objects/methods
-
-"""
-
-
-@dataclass(frozen=True)
-class Params:
-    theta: float = 1.0  # mean-reversion speed
-    b: float = 1.0  # diffusion coefficient
-    C: float = 1.0  # control-cost weight
-    T: float = 1.0  # horizon
-    m0: float = 1.0  # initial mean
-    z0: float = 1.0  # initial variance
-
-
-def running_cost(m, z, alpha, p: Params):
-    return m**2 + z + p.C * alpha**2
-
-
-def terminal_cost(m, z):
-    return m**2 + z
-
-
-def drift_m(m, alpha, p: Params):
-    return -p.theta * m + alpha
-
-
-def drift_z(z, p: Params):
-    return p.b**2 - 2.0 * p.theta * z
-
-
-def hamiltonian(m, z, pm, pz, p: Params):
-    """Minimised Hamiltonian H = inf_alpha {p.drift + l}, from the proof of Lemma 4.3."""
-    return m**2 + z - p.theta * m * pm + drift_z(z, p) * pz - pm**2 / (4.0 * p.C)
-
-
-def optimal_alpha_from_pm(pm, p: Params):
-    """argmin_alpha {alpha * pm + C alpha^2} = -pm / (2C)."""
-    return -pm / (2.0 * p.C)
-
+from problem import *
 
 """"
 
@@ -73,7 +31,6 @@ def zeta_closed_form(t, p: Params):
 
 
 def xi_closed_form(t, p: Params):
-    """xi(t) = b^2 * int_t^T zeta(s) ds."""
     t = np.asarray(t, dtype=float)
     if abs(p.theta) < 1e-12:
         tau = p.T - t
@@ -87,7 +44,6 @@ def xi_closed_form(t, p: Params):
 
 
 def P_ode(t_eval, p: Params):
-    """Same Riccati solved numerically backward (sanity check of the closed form)."""
     sol = solve_ivp(
         lambda t, P: P**2 / p.C + 2 * p.theta * P - 1.0,
         (p.T, 0.0),
@@ -110,7 +66,6 @@ def optimal_alpha(t, m, p: Params):
 
 
 def optimal_paths(t_grid, p: Params):
-    """Optimal mean, variance and control on t_grid."""
     sol = solve_ivp(
         lambda t, m: -(p.theta + P_closed_form(t, p) / p.C) * m,
         (0.0, p.T),
@@ -177,7 +132,6 @@ def solve_hjb(
 
 
 def feedback_from_value(U, m_grid, z_grid, p: Params):
-    """alpha*(m, z) = -dU/dm / (2C) via the spline derivative."""
     spline = RectBivariateSpline(m_grid, z_grid, U, kx=3, ky=3)
     M, Z = np.meshgrid(m_grid, z_grid, indexing="ij")
     return -spline.ev(M, Z, dx=1) / (2.0 * p.C)
