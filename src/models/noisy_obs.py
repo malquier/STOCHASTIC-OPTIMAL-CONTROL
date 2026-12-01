@@ -15,7 +15,7 @@ def solve_hjb(p, m_grid, z_grid, n_t, n_gh=30):
     t_grid = np.linspace(0, p.T, n_t + 1)
     obs_idx = {int(round(ti / dt)) for ti in p.t_obs}
     for ti in p.t_obs:
-        assert abs(round(ti / dt) * dt - ti) < 1e-12, "t_obs doit tomber sur la grille"
+        assert abs(round(ti / dt) * dt - ti) < 1e-12, "t_obs should be in the grid"
 
     ### Meshgrid
     M, Z = np.meshgrid(m_grid, z_grid, indexing="ij")
@@ -71,8 +71,6 @@ def full_observation_value(p, t_grid, m_grid, z_grid):
 
 
 def _with_jumps(t_grid, U_post, U_pre):
-    """Time axis where each observation time appears twice (t^- then t), so the
-    jumps of the value function are drawn as vertical segments."""
     ts, Us = [], []
     for k, t in enumerate(t_grid):
         if not np.allclose(U_pre[k], U_post[k]):
@@ -119,7 +117,6 @@ def plot_results(p, m_grid, z_grid, n_t, m_window=(-1.0, 1.0), m_fix=1.0, z_fix=
     )
     print(f"  ordering full <= noisy <= none on the window at t=0: {ok}")
 
-    # ------------------------------------------------------------ figure 1: noisy value (paper Fig. 3)
     fig1 = plt.figure(figsize=(15, 4.2))
     Mw, Zw = np.meshgrid(mg, z_grid, indexing="ij")
 
@@ -214,7 +211,6 @@ def simulate_paths(
 
     for k in range(n_t + 1):
         m_pre[k], z_pre[k] = m, z
-        # ---- observation at t_k: Bayesian (Kalman) update, Lemma 4.1
         if k in obs_idx:
             y = X + p.eps * rng.standard_normal(n_paths)
             gain = z / (z + p.eps**2)
@@ -225,21 +221,18 @@ def simulate_paths(
         if k == n_t:
             break
 
-        # ---- optimal feedback from the value function after the observation
         sp = RectBivariateSpline(m_grid, z_grid, U_post[k])
         alpha = -sp.ev(
             np.clip(m, m_grid[0], m_grid[-1]), np.clip(z, z_grid[0], z_grid[-1]), dx=1
         ) / (2 * p.C)
         a_path[k] = alpha
 
-        # ---- hidden state: exact OU step with alpha frozen on [t_k, t_{k+1}]
         X_new = (
             X * e + alpha * (1 - e) / p.theta + ou_std * rng.standard_normal(n_paths)
         )
         cost += (0.5 * (X**2 + X_new**2) + p.C * alpha**2) * dt
         X = X_new
 
-        # ---- belief between observations (moment ODEs, exact for frozen alpha)
         m = m * e + alpha * (1 - e) / p.theta
         z = p.b**2 / (2 * p.theta) + (z - p.b**2 / (2 * p.theta)) * e**2
 
@@ -355,8 +348,6 @@ def plot_paths(p, res, m_grid, z_grid, n_paths=10_000, n_show=8, seed=0):
 
 
 def _simulate_full(p, t_grid, n_paths, seed=0):
-    """Full observation benchmark: alpha = -P(t) X / C, with X seen at all times."""
-    from scipy.integrate import solve_ivp
 
     rng = np.random.default_rng(seed)
     n_t = len(t_grid) - 1
@@ -386,27 +377,22 @@ def _simulate_full(p, t_grid, n_paths, seed=0):
 
 
 def main():
-    # ------------------------------------------------------------------ paper parameters (5.27)
-    dt_paper = 0.0125  # paper's time step
-    dt_obs = 20 * dt_paper  # observation every 20 steps -> 0.25
+    # Parameters
+    dt_paper = 0.0125
+    dt_obs = 20 * dt_paper
     T = 1.0
     t_obs = tuple(np.arange(dt_obs, T - 1e-12, dt_obs))  # (0.25, 0.5, 0.75)
 
     p = Params(theta=0.25, b=0.5, C=1.0, eps=0.9, T=T, m0=1.0, z0=1.0, t_obs=t_obs)
 
-    # ------------------------------------------------------------------ grids
-    # The paper uses dm = dz = 0.1 on m in [-1, 1], z in [0, 1].
-    # The observation jump shifts m by up to ~3, so we compute on a wider m-grid
-    # (same dm = 0.1) and only plot the paper's window [-1, 1].
+    # Grids
     m_grid = np.linspace(-4.0, 4.0, 81)  # dm = 0.1
-    z_grid = np.linspace(0.0, 1.0, 11)  # dz = 0.1  (contains b^2/(2 theta) = 0.5)
-    n_t = int(round(T / dt_paper))  # 80 steps, as in the paper
-    # n_t = 400                                  # finer time step: error ~1e-3 instead of ~1e-2
+    z_grid = np.linspace(0.0, 1.0, 11)  # dz = 0.1
+    n_t = int(round(T / dt_paper))  # 80 steps
 
     print(p)
     print(f"grid: {m_grid.size} x {z_grid.size} nodes, n_t = {n_t}, t_obs = {t_obs}\n")
 
-    # ------------------------------------------------------------------ solve and plot
     res = plot_results(
         p, m_grid, z_grid, n_t, m_window=(-1.0, 1.0), m_fix=1.0, z_fix=1.0
     )
