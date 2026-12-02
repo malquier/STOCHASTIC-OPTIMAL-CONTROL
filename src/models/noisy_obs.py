@@ -1,11 +1,12 @@
 from dataclasses import dataclass, field
 
 import numpy as np
-from problem import Params, drift_m, drift_z, running_cost
+from problem import Params, drift_m, drift_z, running_cost, PAPER_PARAMS
 from numpy.polynomial.hermite_e import hermegauss
 from scipy.interpolate import RectBivariateSpline
 from scipy.integrate import solve_ivp, cumulative_trapezoid
 import matplotlib.pyplot as plt
+from full_obs import full_observation_value, _simulate_full
 
 
 def solve_hjb(p, m_grid, z_grid, n_t, n_gh=30):
@@ -53,21 +54,6 @@ def solve_hjb(p, m_grid, z_grid, n_t, n_gh=30):
             U_pre[k] = U_post[k]
 
     return t_grid, U_post, U_pre
-
-
-def full_observation_value(p, t_grid, m_grid, z_grid):
-    sol = solve_ivp(
-        lambda t, P: P**2 / p.C + 2 * p.theta * P - 1.0,
-        (p.T, 0.0),
-        [1.0],
-        t_eval=t_grid[::-1],
-        rtol=1e-10,
-        atol=1e-12,
-    )
-    P = sol.y[0][::-1]  # P on t_grid (increasing t)
-    int_P = cumulative_trapezoid(P[::-1], -t_grid[::-1], initial=0.0)[::-1]  # int_t^T P
-    M, Z = np.meshgrid(m_grid, z_grid, indexing="ij")
-    return P[:, None, None] * (M**2 + Z)[None] + (p.b**2 * int_P)[:, None, None]
 
 
 def _with_jumps(t_grid, U_post, U_pre):
@@ -184,7 +170,7 @@ def plot_results(p, m_grid, z_grid, n_t, m_window=(-1.0, 1.0), m_fix=1.0, z_fix=
 
 
 def simulate_paths(
-    p, t_grid, U_post, m_grid, z_grid, n_paths=10_000, t_obs=None, seed=0
+    p, t_grid, U_post, m_grid, z_grid, n_paths=10000, t_obs=None, seed=0
 ):
     if t_obs is None:
         t_obs = p.t_obs
@@ -261,7 +247,7 @@ def _jumps(t, post, pre, obs_idx):
     return np.array(ts), np.array(vs)
 
 
-def plot_paths(p, res, m_grid, z_grid, n_paths=10_000, n_show=8, seed=0):
+def plot_paths(p, res, m_grid, z_grid, n_paths=10000, n_show=8, seed=0):
     t = res["t_grid"]
     noisy = simulate_paths(p, t, res["U_noisy"], m_grid, z_grid, n_paths, seed=seed)
     none = simulate_paths(
@@ -347,56 +333,24 @@ def plot_paths(p, res, m_grid, z_grid, n_paths=10_000, n_show=8, seed=0):
     return dict(noisy=noisy, none=none, full=full)
 
 
-def _simulate_full(p, t_grid, n_paths, seed=0):
-
-    rng = np.random.default_rng(seed)
-    n_t = len(t_grid) - 1
-    dt = p.T / n_t
-    sol = solve_ivp(
-        lambda s, P: P**2 / p.C + 2 * p.theta * P - 1.0,
-        (p.T, 0.0),
-        [1.0],
-        t_eval=t_grid[::-1],
-        rtol=1e-10,
-        atol=1e-12,
-    )
-    P = sol.y[0][::-1]
-    X = p.m0 + np.sqrt(p.z0) * rng.standard_normal(n_paths)
-    cost = np.zeros(n_paths)
-    e = np.exp(-p.theta * dt)
-    ou_std = p.b * np.sqrt((1 - e**2) / (2 * p.theta))
-    for k in range(n_t):
-        alpha = -P[k] * X / p.C
-        X_new = (
-            X * e + alpha * (1 - e) / p.theta + ou_std * rng.standard_normal(n_paths)
-        )
-        cost += (0.5 * (X**2 + X_new**2) + p.C * alpha**2) * dt
-        X = X_new
-    cost += X**2
-    return dict(cost=cost)
-
-
 def main():
     # Parameters
-    dt_paper = 0.0125
-    dt_obs = 20 * dt_paper
-    T = 1.0
-    t_obs = tuple(np.arange(dt_obs, T - 1e-12, dt_obs))  # (0.25, 0.5, 0.75)
-
-    p = Params(theta=0.25, b=0.5, C=1.0, eps=0.9, T=T, m0=1.0, z0=1.0, t_obs=t_obs)
+    p = PAPER_PARAMS
 
     # Grids
-    m_grid = np.linspace(-4.0, 4.0, 81)  # dm = 0.1
-    z_grid = np.linspace(0.0, 1.0, 11)  # dz = 0.1
-    n_t = int(round(T / dt_paper))  # 80 steps
+    m_grid = np.linspace(-4.0, 4.0, 81)
+    z_grid = np.linspace(0.0, 1.0, 11)
+    n_t = int(round(20 * p.T / p.dt_obs))
 
     print(p)
-    print(f"grid: {m_grid.size} x {z_grid.size} nodes, n_t = {n_t}, t_obs = {t_obs}\n")
+    print(
+        f"grid: {m_grid.size} x {z_grid.size} nodes, n_t = {n_t}, t_obs = {p.t_obs}\n"
+    )
 
     res = plot_results(
         p, m_grid, z_grid, n_t, m_window=(-1.0, 1.0), m_fix=1.0, z_fix=1.0
     )
-    sims = plot_paths(p, res, m_grid, z_grid, n_paths=50_000)
+    sims = plot_paths(p, res, m_grid, z_grid, n_paths=50000)
     return res, sims
 
 
